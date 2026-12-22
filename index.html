@@ -1,1 +1,145 @@
-
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golf handicap</title>
+<meta name="claude:search" content="A golf handicap tracker for Stableford rounds. Add a round and it works out the score differential and the handicap from the best 8 of the latest 20. Counting rounds are highlighted in green.">
+<style>
+:root{--bg:#f4f7f4;--card:#fff;--ink:#15241b;--dim:#5d6b62;--line:#dbe3dd;--green:#0f6b3c;--tint:#dff3e6}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1511;--card:#17211b;--ink:#e8f0ea;--dim:#97a79c;--line:#2b3a31;--green:#4fd08a;--tint:#173a27}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:560px;margin:auto;padding:14px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.hero{background:#0f6b3c;color:#fff;border:0;text-align:center}.hero b{display:block;font-size:64px;line-height:1.1}
+h2{font-size:18px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:grid;gap:3px;font-size:14px;color:var(--dim);min-width:0}
+input,select{font:inherit;width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:6px 12px}
+button.main{width:100%;margin-top:12px;padding:13px;background:#0f6b3c;color:#fff;border:0;font-weight:600}
+button:disabled{opacity:.5}
+details{margin-top:10px}summary{cursor:pointer;color:var(--dim)}
+li{display:grid;grid-template-columns:1fr auto auto;gap:4px 12px;align-items:center;padding:9px 10px;border-left:5px solid transparent;border-bottom:1px solid var(--line)}
+li.c{border-left-color:var(--green);background:var(--tint)}li.old{opacity:.55}
+ul{list-style:none;margin:0;padding:0}li small{display:block;color:var(--dim)}li strong{font-size:18px}
+li button{font-size:13px;padding:4px 8px}
+</style>
+</head>
+<body>
+<script>
+const KEY='golf-rounds-v1',SEED=[{"date":"2026-06-28","tee":"Eastlake Blue","at":1,"points":34,"dh":13,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-07-04","tee":"Eastlake Black","at":2,"points":33,"dh":13,"pcc":2,"sr":71,"slope":132,"par":71},{"date":"2026-07-12","tee":"Eastlake Blue","at":3,"points":31,"dh":13,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-07-18","tee":"Eastlake Blue","at":4,"points":30,"dh":13,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-08-01","tee":"Eastlake Black","at":5,"points":25,"dh":13,"pcc":2,"sr":71,"slope":132,"par":71},{"date":"2026-08-02","tee":"Eastlake Blue","at":6,"points":36,"dh":13,"pcc":1,"sr":71,"slope":129,"par":71},{"date":"2026-08-22","tee":"Eastlake Blue","at":7,"points":31,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-08-29","tee":"Eastlake Blue","at":8,"points":18,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-09-05","tee":"Eastlake Black","at":9,"points":31,"dh":13,"pcc":2,"sr":71,"slope":132,"par":71},{"date":"2026-09-12","tee":"Eastlake Blue","at":10,"points":41,"dh":13,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-09-19","tee":"Eastlake Blue","at":11,"points":33,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-09-26","tee":"Eastlake Blue","at":12,"points":26,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-10-17","tee":"Eastlake Blue","at":13,"points":24,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-10-24","tee":"Eastlake Blue","at":14,"points":33,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-11-01","tee":"Eastlake Blue","at":15,"points":31,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-11-07","tee":"Eastlake Black","at":16,"points":34,"dh":13,"pcc":0,"sr":71,"slope":132,"par":71},{"date":"2026-11-08","tee":"Eastlake Black","at":17,"points":29,"dh":13,"pcc":2,"sr":71,"slope":132,"par":71},{"date":"2026-11-21","tee":"Eastlake Blue","at":18,"points":33,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-12-06","tee":"Eastlake Blue","at":19,"points":26,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-12-12","tee":"Eastlake Blue","at":20,"points":35,"dh":13,"pcc":0,"sr":71,"slope":129,"par":71},{"date":"2026-12-22","tee":"Eastlake Blue","at":21,"points":39,"dh":12,"pcc":0,"sr":71,"slope":129,"par":71}];
+let cb;
+const read=()=>{const t=localStorage.getItem(KEY);return t?JSON.parse(t):Object.fromEntries(SEED.map(r=>['seed'+r.at,r]))};
+const emit=()=>cb({docs:Object.entries(read()).map(([id,v])=>({id,data:()=>v}))});
+const change=f=>{const all=read();f(all);localStorage.setItem(KEY,JSON.stringify(all));emit()};
+window.claude={use:async()=>({collection:()=>({
+  onSnapshot:(f,err)=>{cb=f;try{emit()}catch(e){err(e)}},
+  doc:id=>({set:async v=>change(a=>{a[id]=v}),delete:async()=>change(a=>{delete a[id]})})
+})})};
+</script>
+<main>
+<section class="card hero" aria-live="polite">GA Handicap<b id="hcp">…</b><span id="sub">Loading your rounds</span></section>
+<form class="card" id="f">
+<h2>Add a round</h2>
+<div class="grid">
+<label>Date<input id="date" type="date" required></label>
+<label>Tee<select id="tee"><option>Eastlake Blue</option><option>Eastlake Black</option><option>Other</option></select></label>
+<label>Stableford points<input id="points" type="number" min="0" max="70" inputmode="numeric" required></label>
+<label>Daily Handicap<input id="dh" type="number" min="-10" max="60" required></label>
+</div>
+<details><summary>Daily Difficulty and course details</summary>
+<div class="grid" style="margin-top:8px">
+<label>Daily Difficulty (PCC)<input id="pcc" type="number" step="1" value="0" required></label>
+<label>Scratch Rating<input id="sr" type="number" step="0.1" value="71" required></label>
+<label>Slope<input id="slope" type="number" min="55" max="155" value="129" required></label>
+<label>Par<input id="par" type="number" value="71" required></label>
+</div></details>
+<button class="main" id="save" disabled>Save round</button>
+<div id="msg" role="status"></div>
+</form>
+<section class="card"><h2>Your rounds</h2><ul id="list"></ul>
+<p><button id="copy" type="button">Copy all as CSV backup</button></p>
+<textarea id="csv" hidden rows="6" style="width:100%"></textarea>
+<small>Daily Handicap is pre-filled as an estimate, so check it against your card. Soft cap, hard cap and exceptional score adjustments aren't applied.</small></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const FIELDS=['date','tee','points','dh','pcc','sr','slope','par'];
+const r1=x=>Math.round((x+1e-9)*10)/10;
+let rounds=[],hcp=null,col=null,dhTouched=false,armed=null,ready=false;
+const diff=r=>r1(113/r.slope*(r.par+r.dh+36-r.points-r.sr-r.pcc));
+const show=d=>d.split('-').reverse().join('/');
+function suggest(){
+  if(dhTouched||hcp===null)return;
+  $('dh').value=Math.round((hcp*$('slope').value/113+($('sr').value-$('par').value))*0.93);
+}
+function draw(){
+  const sorted=[...rounds].sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);
+  const last=sorted.slice(0,20);
+  const best=new Set([...last].sort((a,b)=>diff(a)-diff(b)).slice(0,8));
+  const full=last.length===20;
+  hcp=full?r1([...best].reduce((s,r)=>s+diff(r),0)/8):null;
+  $('hcp').textContent=full?hcp.toFixed(1):'–';
+  $('sub').textContent=full?'Best 8 of your latest 20 rounds':'Needs 20 rounds, you have '+last.length;
+  $('list').replaceChildren(...sorted.map((r,i)=>{
+    const li=document.createElement('li'),c=full&&best.has(r);
+    li.className=c?'c':i>=20?'old':'';
+    const a=document.createElement('div');a.textContent=show(r.date);
+    const s=document.createElement('small');
+    s.textContent=r.tee+' · '+r.points+' pts'+(c?' · counts':i>=20?' · outside latest 20':'');a.append(s);
+    const d=document.createElement('strong');d.textContent=diff(r).toFixed(1);
+    const b=document.createElement('button');b.type='button';b.textContent=armed===r.id?'Confirm':'Delete';
+    b.onclick=async()=>{
+      if(armed!==r.id){armed=r.id;draw();return}
+      armed=null;
+      try{await col.doc(r.id).delete()}catch(e){$('msg').textContent='Could not delete that round. Try again.'}
+    };
+    li.append(a,d,b);return li;
+  }));
+  suggest();
+}
+const d=new Date();
+$('date').value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('dh').oninput=()=>dhTouched=true;
+$('tee').onchange=()=>{const t=$('tee').value;if(t!=='Other')$('slope').value=t==='Eastlake Black'?132:129;else document.querySelector('details').open=true;suggest()};
+for(const id of ['slope','sr','par'])$(id).oninput=suggest;
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  if(!col||!ready)return;
+  const r={date:$('date').value,tee:$('tee').value,at:Date.now()};
+  for(const k of ['points','dh','pcc','sr','slope','par'])r[k]=Number($(k).value);
+  if(rounds.some(x=>x.date===r.date&&x.points===r.points&&x.tee===r.tee)){$('msg').textContent='That round is already saved.';return}
+  $('save').disabled=true;$('msg').textContent='Saving…';
+  try{
+    await col.doc('r'+r.at).set(r);
+    $('msg').textContent='Saved. Differential '+diff(r).toFixed(1)+'.';
+    $('points').value='';dhTouched=false;suggest();
+  }catch(err){$('msg').textContent='Not saved. This browser may be blocking storage.'}
+  $('save').disabled=false;
+};
+$('copy').onclick=async()=>{
+  const text=['Date,Tee,Points,Daily Hcp,PCC,Scratch Rating,Slope,Par,Differential',
+    ...[...rounds].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>[r.date,r.tee,r.points,r.dh,r.pcc,r.sr,r.slope,r.par,diff(r)].join(','))].join('\n');
+  try{await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}
+  catch(e){$('csv').hidden=false;$('csv').value=text;$('csv').select()}
+};
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({v:FIELDS.map(k=>$(k).value),dhTouched}));
+const restore=s=>{if(s?.v){FIELDS.forEach((k,i)=>$(k).value=s.v[i]);dhTouched=s.dhTouched}};
+hot?.ready?hot.ready(restore):restore(hot?.data);
+(async()=>{
+  const fail=t=>{$('sub').textContent=t};
+  const timer=setTimeout(()=>fail('Still loading. Check your connection.'),10000);
+  const db=window.claude?await window.claude.use('db'):null;
+  if(!db){clearTimeout(timer);fail('This browser cannot save rounds.');return}
+  col=db.collection('rounds');
+  col.onSnapshot(q=>{
+    clearTimeout(timer);
+    rounds=q.docs.map(s=>({...s.data(),id:s.id}));
+    ready=true;$('save').disabled=false;draw();
+  },()=>{clearTimeout(timer);fail('Could not load your rounds. Reload to try again.')});
+})();
+</script>
+</body>
+</html>
