@@ -58,6 +58,13 @@ window.claude={use:async()=>({collection:()=>({
 <button class="main" id="save" disabled>Save round</button>
 <div id="msg" role="status"></div>
 </form>
+<section class="card"><h2>Bulk upload</h2>
+<label>Paste rounds from your handicap record<textarea id="bulk" rows="6" style="width:100%;font:13px monospace;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)"></textarea></label>
+<div id="preview" role="status" style="margin-top:8px;white-space:pre-line"></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+<button type="button" class="main" id="add" disabled>Add to my rounds</button>
+<button type="button" class="main" id="replace" disabled>Replace all rounds</button>
+</div></section>
 <section class="card"><h2>Your rounds</h2><ul id="list"></ul>
 <p><button id="copy" type="button">Copy all as CSV backup</button></p>
 <textarea id="csv" hidden rows="6" style="width:100%"></textarea>
@@ -123,6 +130,74 @@ $('copy').onclick=async()=>{
     ...[...rounds].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>[r.date,r.tee,r.points,r.dh,r.pcc,r.sr,r.slope,r.par,diff(r)].join(','))].join('\n');
   try{await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}
   catch(e){$('csv').hidden=false;$('csv').value=text;$('csv').select()}
+};
+
+// Bulk upload: each round starts at a dd/mm/yyyy date, then course, tee, points,
+// scratch rating, slope, daily diff, daily hcp, gross diff (prior GA hcp is ignored).
+function parse(text){
+  const t=text.split(/[\t\n\r]+/).map(x=>x.trim()).filter(Boolean),out=[],bad=[];
+  const isDate=x=>/^\d{1,2}\/\d{1,2}\/\d{4}\b/.test(x);
+  for(let i=0;i<t.length;i++){
+    if(!isDate(t[i]))continue;
+    let j=i+1;while(j<t.length&&!isDate(t[j]))j++;
+    const [day,m,y]=t[i].split('/').map(Number),f=t.slice(i+1,j),label=t[i];
+    const k=f.findIndex(x=>/^-?\d+(\.\d+)?$/.test(x));
+    const n=k<0?[]:f.slice(k,k+6).map(Number);
+    const [points,sr,slope,pcc,dh,gross]=n;
+    const real=new Date(y,m-1,day).getDate()===day&&m>=1&&m<=12;
+    const par=Math.round(gross*slope/113+sr+pcc+points-36-dh);
+    if(k<1||n.length<6||n.some(Number.isNaN)||!real||slope<55||slope>155||par<60||par>76){bad.push(label);continue}
+    const tee=(f[0].replace(/\s+GC$/,'')+' '+(k>1?f[1].split(',')[0]:'')).trim();
+    const r={date:y+'-'+String(m).padStart(2,'0')+'-'+String(day).padStart(2,'0'),tee,points,sr,slope,pcc,dh,par};
+    if(Math.abs(diff(r)-gross)>0.05){bad.push(label);continue}
+    out.push(r);
+  }
+  return{out,bad};
+}
+const same=(a,b)=>a.date===b.date&&a.points===b.points&&a.slope===b.slope;
+const handicapOf=list=>{
+  const last=[...list].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20);
+  return last.length<20?null:r1(last.map(diff).sort((a,b)=>a-b).slice(0,8).reduce((s,x)=>s+x,0)/8);
+};
+let sure=false,busy=false;
+const fresh=found=>found.filter((r,i)=>!rounds.some(x=>same(x,r))&&found.findIndex(x=>same(x,r))===i);
+function preview(){
+  sure=false;$('replace').textContent='Replace all rounds';
+  const {out,bad}=parse($('bulk').value),add=fresh(out);
+  const say=h=>h===null?'needs 20 rounds':h.toFixed(1);
+  const lines=[];
+  if($('bulk').value.trim()){
+    lines.push('Read '+out.length+' rounds.'+(bad.length?' Could not read or verify: '+bad.join(', ')+'.':''));
+    if(out.length){
+      const clash=add.filter(r=>rounds.some(x=>x.date===r.date)).length;
+      if(clash)lines.push('Warning: '+clash+' dates already have a different score saved. If these belong to another player, use Replace.');
+      lines.push('Add: '+add.length+' new, handicap '+say(handicapOf([...rounds,...add])));
+      lines.push('Replace: handicap '+say(handicapOf(out)));
+    }
+  }
+  $('preview').textContent=lines.join('\n');
+  $('add').disabled=busy||!ready||!add.length;
+  $('replace').disabled=busy||!ready||!out.length||bad.length>0;
+}
+async function upload(replacing){
+  const {out}=parse($('bulk').value),list=replacing?out:fresh(out),old=replacing?rounds.map(r=>r.id):[];
+  busy=true;$('add').disabled=$('replace').disabled=true;$('preview').textContent='Uploading…';
+  let msg;
+  try{
+    const stamp=Date.now();
+    // New rounds are written before old ones are removed, so a failure loses nothing.
+    for(let i=0;i<list.length;i++)await col.doc('b'+stamp+'_'+i).set({...list[i],at:stamp-i});
+    for(const id of old)await col.doc(id).delete();
+    msg=(replacing?'Replaced with ':'Added ')+list.length+' rounds.';
+    $('bulk').value='';
+  }catch(e){msg='The upload stopped part way. Check the list below before trying again.'}
+  busy=false;preview();$('preview').textContent=msg;
+}
+$('bulk').oninput=preview;
+$('add').onclick=()=>upload(false);
+$('replace').onclick=()=>{
+  if(!sure){sure=true;$('replace').textContent='Tap again to delete '+rounds.length;return}
+  upload(true);
 };
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({v:FIELDS.map(k=>$(k).value),dhTouched}));
